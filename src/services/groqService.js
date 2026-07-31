@@ -1,5 +1,11 @@
 const API_KEY = import.meta.env.VITE_GROQ_API_KEY;
 
+const RATE_LIMIT_MESSAGE =
+  "Rate limit exceeded. Please try again after a few hours.";
+
+const isRateLimitError = (message = "") =>
+  /rate limit|too many requests|429/i.test(String(message));
+
 // export const askGroq = async (question, pdfText) => {
   export const askGroq = async (
     question,
@@ -31,7 +37,7 @@ const API_KEY = import.meta.env.VITE_GROQ_API_KEY;
               3. Search for related financial concepts, synonyms, abbreviations, table values, and equivalent terminology.
               4. If the exact phrase is not found, provide the closest relevant information available.
               5. For financial metrics, attempt reasonable financial inference when supported by the document.
-              6. Explain briefly how the answer was derived.
+              6. Keep answers as short as possible — only the key figures and a one-line note if needed.
               7. NEVER say "I could not find that information in the PDF" unless absolutely no relevant information exists.
               8. If an exact answer is unavailable, respond with:
               
@@ -92,19 +98,26 @@ const API_KEY = import.meta.env.VITE_GROQ_API_KEY;
 
     const data = await response.json();
 
-    // return data.choices[0].message.content;
+    if (response.status === 429 || isRateLimitError(data.error?.message)) {
+      return RATE_LIMIT_MESSAGE;
+    }
+
     if (data.error) {
-        return `Error: ${data.error.message}`;
-      }
-      
-      if (!data.choices || !data.choices.length) {
-        return `Unexpected response: ${JSON.stringify(data)}`;
-      }
-      
-      return data.choices[0].message.content;
+      return `Error: ${data.error.message}`;
+    }
+
+    if (!data.choices || !data.choices.length) {
+      return `Unexpected response: ${JSON.stringify(data)}`;
+    }
+
+    return data.choices[0].message.content;
   } catch (error) {
     console.error("GROQ ERROR:", error);
-  
+
+    if (isRateLimitError(error?.message)) {
+      return RATE_LIMIT_MESSAGE;
+    }
+
     return error?.message || JSON.stringify(error);
   }
 };
@@ -194,6 +207,10 @@ If unavailable return "N/A".
 
     const data = await response.json();
 
+    if (response.status === 429 || isRateLimitError(data.error?.message)) {
+      throw new Error(RATE_LIMIT_MESSAGE);
+    }
+
     if (data.error) {
       throw new Error(data.error.message);
     }
@@ -207,6 +224,10 @@ If unavailable return "N/A".
     return JSON.parse(content);
   } catch (error) {
     console.error(error);
+
+    if (isRateLimitError(error?.message) || error?.message === RATE_LIMIT_MESSAGE) {
+      throw new Error(RATE_LIMIT_MESSAGE);
+    }
 
     return {
       company: "Unknown",
